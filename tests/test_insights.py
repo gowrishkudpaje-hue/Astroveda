@@ -155,3 +155,24 @@ def test_endpoints(client):
     t = client.post("/api/v1/transits", json={"birth": BIRTH}).json()
     assert set(t["planets"]) == {"sun", "moon", "mars", "mercury", "jupiter", "venus", "saturn", "rahu", "ketu"}
     assert client.post("/api/v1/dasha/readings", json={"birth": BIRTH}).status_code == 200
+
+
+def test_long_range_outlooks(client):
+    for years, n in ((1, 12), (5, 5), (10, 10)):
+        body = {"birth": BIRTH, "years": years}
+        if years == 1:
+            body["year"] = 2027
+        d = client.post("/api/v1/predictions/range", json=body).json()
+        assert len(d["timeline"]) == n
+        assert all(t["level"] in ("favourable", "mixed", "careful") and t["factors"] for t in d["timeline"])
+        for p in ("jupiter", "saturn", "rahu", "ketu"):
+            spans = [t for t in d["transits"] if t["planet"] == p]
+            assert spans and all(a["to"] == b["from"] for a, b in zip(spans, spans[1:]))
+        rahu = [t["sign"] for t in d["transits"] if t["planet"] == "rahu"]
+        ketu = [t["sign"] for t in d["transits"] if t["planet"] == "ketu"]
+        assert all((r + 6) % 12 == k for r, k in zip(rahu, ketu))
+        assert "not scientifically" in d["disclaimer"]
+    one = client.post("/api/v1/predictions/range", json={"birth": BIRTH, "years": 1, "year": 2027}).json()
+    assert one["timeline"][0]["label"] == "January 2027" and one["start"] == "2027-01-01"
+    assert any("Sade Sati" in s for s in one["summary"])  # starts June 2027 for this chart
+    assert client.post("/api/v1/predictions/range", json={"birth": BIRTH, "years": 3}).status_code == 422

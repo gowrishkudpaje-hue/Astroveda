@@ -10,11 +10,14 @@ from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Query
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from ..engine.panchang import PanchangInput, compute_panchang
 from ..engine.transits import compute_transits
 from ..interpretation.dasha_meanings import dasha_readings
+from ..interpretation.long_range import long_range_outlook
 from ..interpretation.predictions import daily_outlook, monthly_outlook
 from ..interpretation.texts import DISCLAIMER
 from ..schemas import Ayanamsa, BirthData, ChartSettings
@@ -50,6 +53,7 @@ class InsightRequest(BaseModel):
     on: date | None = None  # day for daily outlook / panchang (defaults to today at that place)
     year: int | None = Field(None, ge=1800, le=2399)
     month: int | None = Field(None, ge=1, le=12)
+    years: Literal[1, 5, 10] = 1
 
 
 def _place(req: InsightRequest) -> Place:
@@ -113,5 +117,20 @@ def monthly(req: InsightRequest) -> dict:
     now = datetime.now(_tz(pl.timezone))
     y, m = req.year or now.year, req.month or now.month
     out = monthly_outlook(chart, y, m, pl.timezone, req.settings.ayanamsa, req.settings.node)
+    out["version"] = INSIGHTS_VERSION
+    return out
+
+
+@router.post("/predictions/range")
+def long_range(req: InsightRequest) -> dict:
+    """years=1: the calendar year `year` (default this year), month by month.
+    years=5 or 10: from today, year by year."""
+    chart = run_chart(req.birth, req.settings)
+    pl = _place(req)
+    today = datetime.now(_tz(pl.timezone)).date()
+    start = date(req.year, 1, 1) if (req.years == 1 and req.year) else (date(today.year, 1, 1) if req.years == 1 else today)
+    if start.year + req.years > 2399:
+        raise HTTPException(422, "The window goes past 2399 (ephemeris range).")
+    out = long_range_outlook(chart, start, req.years, req.settings.ayanamsa, req.settings.node)
     out["version"] = INSIGHTS_VERSION
     return out
