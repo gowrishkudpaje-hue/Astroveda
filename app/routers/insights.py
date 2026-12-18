@@ -1,0 +1,117 @@
+"""Phase 4 endpoints: Panchangam, transits, dasha readings and rule-based outlooks.
+
+All are stateless: birth details are sent with the request, used for the
+calculation and not stored.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from ..engine.panchang import PanchangInput, compute_panchang
+from ..engine.transits import compute_transits
+from ..interpretation.dasha_meanings import dasha_readings
+from ..interpretation.predictions import daily_outlook, monthly_outlook
+from ..interpretation.texts import DISCLAIMER
+from ..schemas import Ayanamsa, BirthData, ChartSettings
+from .chart import run_chart
+
+router = APIRouter(prefix="/api/v1", tags=["insights"])
+INSIGHTS_VERSION = "1.0.0"
+
+
+def _tz(name: str) -> ZoneInfo:
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise HTTPException(422, f"Unknown time zone '{name}'") from exc
+
+
+def _check_date(d: date) -> date:
+    if not date(1800, 1, 2) <= d <= date(2399, 12, 30):
+        raise HTTPException(422, "Date must be between 1800 and 2399 (ephemeris range).")
+    return d
+
+
+class Place(BaseModel):
+    latitude: float = Field(..., ge=-90, le=90)
+    longitude: float = Field(..., ge=-180, le=180)
+    timezone: str = Field(..., min_length=1, max_length=64)
+
+
+class InsightRequest(BaseModel):
+    birth: BirthData
+    settings: ChartSettings = ChartSettings()
+    place: Place | None = None  # where the user is now (defaults to birthplace)
+    on: date | None = None  # day for daily outlook / panchang (defaults to today at that place)
+    year: int | None = Field(None, ge=1800, le=2399)
+    month: int | None = Field(None, ge=1, le=12)
+
+
+def _place(req: InsightRequest) -> Place:
+    if req.place:
+        return req.place
+    if not req.birth.timezone:
+        raise HTTPException(422, "A current place with a time zone is required.")
+    return Place(latitude=req.birth.latitude, longitude=req.birth.longitude, timezone=req.birth.timezone)
+
+
+@router.get("/panchang")
+def panchang(
+    latitude: float = Query(..., ge=-90, le=90),
+    longitude: float = Query(..., ge=-180, le=180),
+    timezone_name: str = Query(..., alias="timezone", max_length=64),
+    on: date | None = None,
+    ayanamsa: Ayanamsa = "lahiri",
+) -> dict:
+    tz = _tz(timezone_name)
+    d = _check_date(on or datetime.now(tz).date())
+    out = compute_panchang(PanchangInput(d, latitude, longitude, timezone_name, ayanamsa))
+    out["version"] = INSIGHTS_VERSION
+    return out
+
+
+@router.post("/transits")
+def transits(req: InsightRequest) -> dict:
+    chart = run_chart(req.birth, req.settings)
+    out = compute_transits(chart, datetime.now(timezone.utc), req.settings.ayanamsa, req.settings.node)
+    out["natal_moon"] = chart["rashi"]
+    out["moon_sign_certain"] = chart["uncertainty"].get("moon_sign_certain", True)
+    out["disclaimer"] = DISCLAIMER
+    out["version"] = INSIGHTS_VERSION
+    return out
+
+
+@router.post("/dasha/readings")
+def readings(req: InsightRequest) -> dict:
+    chart = run_chart(req.birth, req.settings)
+    out = dasha_readings(chart)
+    out["disclaimer"] = DISCLAIMER
+    out["version"] = INSIGHTS_VERSION
+    return out
+
+
+@router.post("/predictions/daily")
+def daily(req: InsightRequest) -> dict:
+    chart = run_chart(req.birth, req.settings)
+    pl = _place(req)
+    tz = _tz(pl.timezone)
+    d = _check_date(req.on or datetime.now(tz).date())
+    out = daily_outlook(chart, d, pl.latitude, pl.longitude, pl.timezone, req.settings.ayanamsa, req.settings.node)
+    out["version"] = INSIGHTS_VERSION
+    return out
+
+
+@router.post("/predictions/monthly")
+def monthly(req: InsightRequest) -> dict:
+    chart = run_chart(req.birth, req.settings)
+    pl = _place(req)
+    now = datetime.now(_tz(pl.timezone))
+    y, m = req.year or now.year, req.month or now.month
+    out = monthly_outlook(chart, y, m, pl.timezone, req.settings.ayanamsa, req.settings.node)
+    out["version"] = INSIGHTS_VERSION
+    return out

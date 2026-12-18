@@ -128,3 +128,16 @@ def jd_to_datetime(jd_ut: float) -> datetime:
     if micro >= 1_000_000:
         micro = 999_999
     return datetime(y, m, d, hours, minutes, seconds, micro, tzinfo=timezone.utc)
+
+
+def sidereal_longitude(jd_ut: float, planet: str, ayanamsa: str = "lahiri", node: str = "mean") -> float:
+    """Sidereal longitude of one graha (fast path for searches)."""
+    with _lock:
+        swe.set_sid_mode(AYANAMSAS[ayanamsa])
+        flags = _flags() & ~swe.FLG_SPEED
+        if planet in ("rahu", "ketu"):
+            xx, _ = swe.calc_ut(jd_ut, swe.MEAN_NODE if node == "mean" else swe.TRUE_NODE, flags)
+            lon = xx[0] % 360.0
+            return lon if planet == "rahu" else (lon + 180.0) % 360.0
+        xx, _ = swe.calc_ut(jd_ut, _PLANET_IDS[planet], flags)
+        return xx[0] % 360.0

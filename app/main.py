@@ -9,7 +9,7 @@ from .config import Settings, get_settings
 from .db import close_pool
 from .engine import ephemeris
 from .geo.geocoder import geocode, timezone_at
-from .routers import chart, match, profiles
+from .routers import chart, insights, match, profiles
 
 
 @asynccontextmanager
@@ -42,6 +42,7 @@ async def security_headers(request, call_next):
 app.include_router(chart.router)
 app.include_router(profiles.router)
 app.include_router(match.router)
+app.include_router(insights.router)
 
 
 @app.get("/api/v1/health")
