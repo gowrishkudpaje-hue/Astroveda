@@ -176,6 +176,9 @@ def test_long_range_outlooks(client):
     assert one["timeline"][0]["label"] == "January 2027" and one["start"] == "2027-01-01"
     assert any("Sade Sati" in s for s in one["summary"])  # starts June 2027 for this chart
     assert client.post("/api/v1/predictions/range", json={"birth": BIRTH, "years": 3}).status_code == 422
+    nxt = client.post("/api/v1/predictions/range", json={"birth": BIRTH, "years": 1}).json()
+    today = date.today()
+    assert nxt["start"] == date(today.year, today.month, 1).isoformat() and len(nxt["timeline"]) == 12
 
 
 def test_life_area_outlook():
