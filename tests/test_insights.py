@@ -176,3 +176,22 @@ def test_long_range_outlooks(client):
     assert one["timeline"][0]["label"] == "January 2027" and one["start"] == "2027-01-01"
     assert any("Sade Sati" in s for s in one["summary"])  # starts June 2027 for this chart
     assert client.post("/api/v1/predictions/range", json={"birth": BIRTH, "years": 3}).status_code == 422
+
+
+def test_life_area_outlook():
+    from app.interpretation.long_range import long_range_outlook
+    chart = compute_chart(BirthInput(date(1990, 5, 15), time(10, 30), 12.97, 77.59, "Asia/Kolkata"))
+    planets = ["Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Rahu", "Ketu"]
+    for years in (1, 5, 10):
+        lr = long_range_outlook(chart, date(2027, 1, 1), years)
+        assert [a["key"] for a in lr["areas"]] == ["career", "finance", "love", "health", "education", "family"]
+        assert len(lr["timeline"]) == (12 if years == 1 else years)
+        for t in lr["timeline"]:
+            assert len(t["areas"]) == 6
+            for a in t["areas"]:
+                assert a["level"] in {"favourable", "steady", "mixed", "careful"}
+                assert not any(p in a["text"] for p in planets), a["text"]  # readers see no planet lists
+        assert not any(p in s for s in lr["summary"] for p in planets)
+    # A Saturn cycle lowers health and work: Sade Sati for a Sagittarius Moon starts in late 2043.
+    lr = long_range_outlook(chart, date(2047, 1, 1), 1)
+    assert all(next(a for a in t["areas"] if a["key"] == "health")["level"] in ("mixed", "careful") for t in lr["timeline"])

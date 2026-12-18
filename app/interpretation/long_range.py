@@ -19,6 +19,7 @@ from ..engine.constants import PLANET_NAMES, SIGNS
 from ..engine.ephemeris import jd_to_datetime, julian_day_ut, sidereal_longitude
 from ..engine.transits import GOCHARA, _next_ingress, house_from, saturn_cycles
 from .dasha_meanings import antardasha_reading, lord_profile
+from .life_areas import area_outlook, area_overview
 from .texts import DISCLAIMER, HOUSE_THEMES
 
 SLOW = ["jupiter", "saturn", "rahu"]
@@ -124,6 +125,15 @@ def long_range_outlook(chart: dict, start: date, years: int, ayanamsa: str = "la
             b = date(start.year + i + 1, start.month, min(start.day, 28))
             steps.append((f"{a.strftime('%b %Y')} – {b.strftime('%b %Y')}", a + (b - a) / 2))
     timeline = [{"label": lab, "mid": mid.isoformat(), **_rate(mid.isoformat(), moon, spans, periods, md_levels, saturn)} for lab, mid in steps]
+    profiles = {p: lord_profile(chart, p) for p in PLANET_NAMES}
+    for t in timeline:
+        iso = t["mid"]
+        signs = {p: _at(spans[p], iso)["sign"] for p in ("jupiter", "saturn", "rahu", "ketu")}
+        ad = next((x for x in periods if x["start"] <= iso < x["end"]), None)
+        cycle = any(per["start"] <= iso < per["end"] for k in ("sade_sati", "ashtama_shani") for per in saturn[k]["periods"])
+        t["areas"] = area_outlook(chart, iso, signs, ad["mahadasha"] if ad else None, ad["antardasha"] if ad else None,
+                                  profiles, cycle)
+    areas = area_overview(timeline, "months" if years == 1 else "years")
 
     transits = []
     for p in ["jupiter", "saturn", "rahu", "ketu"]:
@@ -146,18 +156,22 @@ def long_range_outlook(chart: dict, start: date, years: int, ayanamsa: str = "la
         summary.append(f"{unit.capitalize()} that call for more patience: " + ", ".join(hard_runs[:6]) + ".")
     if not good_runs and not hard_runs:
         summary.append(f"No {unit} stand out strongly either way; results depend on steady effort.")
-    mds = sorted({(p["mahadasha"]) for p in periods}, key=lambda x: next(q["start"] for q in periods if q["mahadasha"] == x))
-    if len(mds) > 1:
-        summary.append("The Mahadasha changes in this window (" + " to ".join(_n(m) for m in mds) + "), traditionally a turning point.")
+    md_changes = [md["start"][:10] for md in chart["dasha"]["periods"] if start.isoformat() < md["start"][:10] < end.isoformat()]
+    if md_changes:
+        when = date.fromisoformat(md_changes[0]).strftime("%B %Y")
+        summary.append(f"A major life phase (Mahadasha) changes around {when}, traditionally a turning point.")
     ss = [p for p in saturn["sade_sati"]["periods"] if p["start"] < end.isoformat() and p["end"] > start.isoformat()]
     if ss:
-        summary.append(f"Sade Sati overlaps this window ({ss[0]['start']} to {ss[0]['end']}).")
+        a, b = (date.fromisoformat(ss[0][k]).strftime("%b %Y") for k in ("start", "end"))
+        summary.append(f"Sade Sati, a long demanding Saturn phase, overlaps this window ({a} to {b}).")
 
     return {
         "years": years, "start": start.isoformat(), "end": end.isoformat(),
-        "summary": summary, "timeline": timeline, "periods": periods, "transits": transits,
+        "summary": summary, "areas": areas, "timeline": timeline, "periods": periods, "transits": transits,
         "saturn": {k: saturn[k] for k in ("sade_sati", "ashtama_shani", "kantaka_shani")},
         "reliable": chart["dasha"]["reliable"],
-        "method": "Levels combine Jupiter, Saturn and Rahu transits from your Moon, the running dasha periods rated from your chart, and Saturn cycles.",
+        "method": ("Each life area is tied to fixed houses of your chart. Its level combines the slow-moving planets' transits "
+                   "over those houses (from your Moon, and from your Lagna when the birth time is known), whether the "
+                   "running dasha periods are linked to that area, and Saturn cycles."),
         "disclaimer": DISCLAIMER,
     }

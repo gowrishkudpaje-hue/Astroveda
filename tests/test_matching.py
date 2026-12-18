@@ -180,3 +180,23 @@ def test_match_api():
     # both runs use the same Moon positions.
     r2 = client.post("/api/v1/match/compute", json={**body, "bride": body["groom"], "groom": body["bride"]}).json()
     assert r2["bride"]["nakshatra"] == d["groom"]["nakshatra"]
+
+
+def test_taara_match():
+    from app.rules.ashtakoota import ashtakoota
+    from app.rules.taara import taara_match
+    t = taara_match(0, 1)  # Ashwini -> Bharani
+    assert (t["bride_to_groom"]["tara"], t["groom_to_bride"]["tara"]) == ("Sampat", "Parama Mitra")
+    assert t["verdict"] == "Good both ways"
+    t = taara_match(0, 6)  # count 7 one way: Naidhana
+    assert t["bride_to_groom"]["tara"] == "Naidhana" and t["bride_to_groom"]["quality"] == "bad"
+    assert "Naidhana" in t["text"]
+    assert taara_match(4, 4)["verdict"] == "Same birth star"
+    # Same counting as the Tara koota: both auspicious <=> 3 points.
+    for b in range(27):
+        for g in range(27):
+            if b == g:
+                continue
+            ak = ashtakoota(b * 13.3333 + 1, g * 13.3333 + 1)
+            pts = next(k for k in ak["kootas"] if k["key"] == "tara")["score"]
+            assert (taara_match(b, g)["verdict"] in ("Good both ways", "Acceptable")) == (pts == 3.0)

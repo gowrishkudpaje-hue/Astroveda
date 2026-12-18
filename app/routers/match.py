@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from ..interpretation.compatibility import DISCLAIMER, strengths_and_concerns, themes
+from ..rules.taara import taara_match
 from ..rules.ashtakoota import ashtakoota
 from ..rules.dosha import dasa_sandhi, mangal_dosha, papasamyam, seventh_house
 from ..rules.porutham import dasa_porutham
@@ -72,6 +73,7 @@ def build_report(req: MatchRequest) -> dict:
         "bride": _summary(bride_c, req.bride.name),
         "groom": _summary(groom_c, req.groom.name),
         "ashtakoota": ak,
+        "taara": taara_match(bride_c["janma_nakshatra"]["index"], groom_c["janma_nakshatra"]["index"]),
         "porutham": dp,
         "doshas": {
             **doshas,

@@ -89,7 +89,7 @@ def antardasha_reading(chart: dict, md_lord: str, ad: dict) -> dict:
     prof = lord_profile(chart, ad["lord"])
     rel = natural_relationship(ad["lord"], md_lord) if ad["lord"] != md_lord else "self"
     facts = list(prof["facts"])
-    if rel != "self":
+    if rel in ("friend", "enemy", "neutral"):
         facts.append(f"{_pname(ad['lord'])} is a natural {rel} of {_pname(md_lord)}" +
                      {"friend": ", traditionally a cooperative combination.", "enemy": ", traditionally a combination with some friction.",
                       "neutral": "."}.get(rel, "."))
