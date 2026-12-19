@@ -62,6 +62,8 @@ VARA_LORDS = ["moon", "mars", "mercury", "jupiter", "venus", "saturn", "sun"]
 RAHU_PART = [2, 7, 5, 6, 4, 3, 8]
 YAMA_PART = [4, 3, 2, 1, 7, 6, 5]
 GULIKA_PART = [6, 5, 4, 3, 2, 1, 7]
+# Dur muhurta: weekday table of daytime muhurtas (1-based), common North Indian practice.
+DUR_MUHURTA = {6: [14], 0: [9, 12], 1: [4], 2: [8], 3: [6, 12], 4: [4, 9], 5: [1, 2]}
 RITUS = ["Vasanta", "Grishma", "Varsha", "Sharad", "Hemanta", "Shishira"]
 
 
@@ -225,9 +227,7 @@ def compute_panchang(inp: PanchangInput) -> dict:
     abhijit = {"start": _local(midday - muhurta / 2, tz), "end": _local(midday + muhurta / 2, tz),
                "note": "Many traditions do not use Abhijit Muhurta on Wednesdays." if wd == 2 else ""}
     brahma = {"start": _local(sunrise - 2 * night_len / 15, tz), "end": _local(sunrise - night_len / 15, tz)}
-    # Dur muhurta: weekday table of daytime muhurtas (1-based), common North Indian practice.
-    DUR = {6: [14], 0: [9, 12], 1: [4], 2: [8], 3: [6, 12], 4: [4, 9], 5: [1, 2]}
-    dur = [{"start": _local(sunrise + (m - 1) * muhurta, tz), "end": _local(sunrise + m * muhurta, tz)} for m in DUR[wd]]
+    dur = [{"start": _local(sunrise + (m - 1) * muhurta, tz), "end": _local(sunrise + m * muhurta, tz)} for m in DUR_MUHURTA[wd]]
 
     # --- moon rise / set
     moonrise = moonset = None

@@ -6,7 +6,7 @@ calculation and not stored.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Query
@@ -20,6 +20,7 @@ from ..interpretation.dasha_meanings import dasha_readings
 from ..interpretation.long_range import long_range_outlook
 from ..interpretation.predictions import daily_outlook, monthly_outlook
 from ..interpretation.texts import DISCLAIMER
+from ..rules.muhurta import find_muhurtas
 from ..schemas import Ayanamsa, BirthData, ChartSettings
 from .chart import run_chart
 
@@ -136,5 +137,33 @@ def long_range(req: InsightRequest) -> dict:
     if start.year + req.years > 2399:
         raise HTTPException(422, "The window goes past 2399 (ephemeris range).")
     out = long_range_outlook(chart, start, req.years, req.settings.ayanamsa, req.settings.node)
+    out["version"] = INSIGHTS_VERSION
+    return out
+
+
+class MuhurtaRequest(BaseModel):
+    event: Literal["marriage", "griha_pravesha", "travel", "vehicle", "business", "property", "naming"]
+    place: Place
+    start: date | None = None  # defaults to today at that place
+    days: int = Field(60, ge=1, le=92)
+    birth: BirthData | None = None  # optional: adds Tarabala and Chandrabala for this person
+    settings: ChartSettings = ChartSettings()
+    direction: Literal["east", "west", "north", "south"] | None = None  # travel only
+
+
+@router.post("/muhurta")
+def muhurta(req: MuhurtaRequest) -> dict:
+    """Good dates and time windows for an event, from general panchanga rules."""
+    tz = _tz(req.place.timezone)
+    start = _check_date(req.start or datetime.now(tz).date())
+    _check_date(start + timedelta(days=req.days))
+    natal_nak = natal_moon = None
+    if req.birth:
+        chart = run_chart(req.birth, req.settings)
+        natal_nak = chart["janma_nakshatra"]["index"]
+        natal_moon = chart["rashi"]["sign"]
+    out = find_muhurtas(req.event, start, req.days, req.place.latitude, req.place.longitude, req.place.timezone,
+                        req.settings.ayanamsa, natal_nak, natal_moon, req.direction)
+    out["disclaimer"] = DISCLAIMER
     out["version"] = INSIGHTS_VERSION
     return out
